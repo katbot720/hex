@@ -1,0 +1,1463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Stack Ball 3D</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+            touch-action: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Fredoka', sans-serif;
+            background-color: #bae6fd;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .glass-card {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 2px solid rgba(255, 255, 255, 0.95);
+            box-shadow: 0 24px 48px rgba(15, 23, 42, 0.18);
+        }
+        .btn-pop {
+            transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.14s ease;
+        }
+        .btn-pop:hover {
+            transform: translateY(-2px) scale(1.03);
+        }
+        .btn-pop:active {
+            transform: translateY(2px) scale(0.96);
+        }
+        @keyframes fever-pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.08); }
+        }
+        .fever-active {
+            animation: fever-pulse 0.45s infinite ease-in-out;
+        }
+        @keyframes score-float {
+            0% { opacity: 1; transform: translate(-50%, 0) scale(0.85); }
+            100% { opacity: 0; transform: translate(-50%, -46px) scale(1.15); }
+        }
+        .floating-popup {
+            position: absolute;
+            pointer-events: none;
+            font-weight: 700;
+            animation: score-float 0.65s ease-out forwards;
+            text-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <!-- Top HUD -->
+    <div id="hud" class="absolute top-0 left-0 w-full p-4 sm:p-6 flex flex-col items-center pointer-events-none z-10">
+        <div class="w-full max-w-lg flex items-center justify-between gap-2">
+            <!-- Best Score -->
+            <div class="bg-white/80 backdrop-blur-md px-3.5 py-1.5 rounded-2xl shadow-sm border border-white flex flex-col items-start min-w-[76px]">
+                <span class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Best</span>
+                <span id="best-score" class="text-lg sm:text-xl font-bold text-slate-800 leading-tight">0</span>
+            </div>
+
+            <!-- Level Progress Bar -->
+            <div class="flex items-center gap-2 sm:gap-3 bg-white/80 px-3 py-1.5 rounded-full backdrop-blur-md shadow-sm border border-white">
+                <div id="current-level-badge" class="w-8 h-8 rounded-full bg-sky-500 text-white font-bold flex items-center justify-center text-sm shadow-sm">1</div>
+                <div class="w-24 sm:w-36 h-3.5 bg-slate-200/90 rounded-full overflow-hidden p-0.5">
+                    <div id="level-progress-bar" class="h-full bg-gradient-to-r from-sky-400 to-indigo-500 rounded-full transition-all duration-100" style="width: 0%"></div>
+                </div>
+                <div id="next-level-badge" class="w-8 h-8 rounded-full bg-slate-200 text-slate-600 font-bold flex items-center justify-center text-sm">2</div>
+            </div>
+
+            <!-- Utility Buttons: Fullscreen & Sound -->
+            <div class="flex items-center gap-2 pointer-events-auto">
+                <button id="fullscreen-btn" class="w-10 h-10 rounded-full bg-white/80 hover:bg-white shadow-sm border border-white flex items-center justify-center text-slate-700 btn-pop cursor-pointer" title="Toggle Fullscreen">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4h4M20 8V4h-4M4 16v4h4M20 16v4h-4"/>
+                    </svg>
+                </button>
+                <button id="mute-btn" class="w-10 h-10 rounded-full bg-white/80 hover:bg-white shadow-sm border border-white flex items-center justify-center text-slate-700 btn-pop cursor-pointer" title="Toggle Sound">
+                    <svg id="icon-sound-on" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>
+                    </svg>
+                    <svg id="icon-sound-off" class="w-5 h-5 hidden text-rose-500" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Score & Circular Fireball Gauge -->
+        <div class="mt-3 sm:mt-4 flex flex-col items-center">
+            <div id="current-score" class="text-5xl sm:text-6xl font-bold text-slate-900 drop-shadow-[0_2px_0_rgba(255,255,255,0.9)] tracking-tight">0</div>
+
+            <!-- Circular Fireball Gauge -->
+            <div id="fire-gauge-wrapper" class="hidden mt-2 relative flex items-center justify-center">
+                <svg class="w-14 h-14 -rotate-90 drop-shadow-sm" viewBox="0 0 56 56">
+                    <circle cx="28" cy="28" r="22" stroke="rgba(255,255,255,0.75)" stroke-width="6" fill="rgba(255,255,255,0.45)"/>
+                    <circle id="fire-gauge-ring" cx="28" cy="28" r="22" stroke="#f97316" stroke-width="6" stroke-linecap="round" fill="none" stroke-dasharray="138.23" stroke-dashoffset="138.23"/>
+                </svg>
+                <span id="fire-gauge-icon" class="absolute text-lg">🔥</span>
+            </div>
+
+            <div id="fever-banner" class="hidden mt-1.5 px-4 py-1 rounded-full bg-gradient-to-r from-orange-500 via-red-500 to-amber-500 text-white text-xs sm:text-sm font-bold tracking-wider uppercase shadow-lg fever-active">
+                🔥 FIREBALL INVINCIBLE!
+            </div>
+        </div>
+    </div>
+
+    <!-- Floating Popups Container -->
+    <div id="popups-container" class="absolute inset-0 pointer-events-none overflow-hidden z-10"></div>
+
+    <!-- Bottom Hold Hint -->
+    <div id="hold-hint" class="hidden absolute bottom-8 left-1/2 -translate-x-1/2 pointer-events-none z-10 bg-white/80 backdrop-blur-md px-5 py-2 rounded-full border border-white shadow-md text-slate-700 font-bold text-sm tracking-wide animate-bounce">
+        👇 PRESS & HOLD TO SMASH!
+    </div>
+
+    <!-- Start Screen Overlay -->
+    <div id="start-overlay" class="absolute inset-0 flex items-center justify-center p-4 z-20 bg-sky-900/15 backdrop-blur-[2px]">
+        <div class="glass-card rounded-3xl p-7 sm:p-8 max-w-sm w-full text-center flex flex-col items-center">
+            <div class="w-16 h-16 rounded-2xl bg-gradient-to-tr from-sky-400 to-indigo-500 flex items-center justify-center mb-4 shadow-lg -rotate-3">
+                <div class="w-7 h-7 rounded-full bg-amber-300 shadow-inner border-2 border-white"></div>
+            </div>
+            <h1 class="text-4xl font-bold text-slate-900 tracking-tight mb-2">STACK BALL 3D</h1>
+            <p class="text-slate-600 text-sm mb-5 leading-relaxed">
+                Press and hold to smash straight down through colorful rings! Avoid <span class="text-slate-900 font-bold">dark hazard blocks</span>—or charge <span class="text-orange-500 font-bold">Fireball Mode</span> to smash right through them!
+            </p>
+            <div class="flex items-center justify-center gap-3 text-xs text-slate-600 font-semibold mb-6 bg-slate-100/90 px-4 py-2.5 rounded-xl w-full border border-slate-200/70">
+                <span>🖱️ Click & Hold</span>
+                <span>•</span>
+                <span>📱 Touch & Hold</span>
+                <span>•</span>
+                <span>⌨️ Space / ▼</span>
+            </div>
+            <button id="start-btn" class="w-full py-4 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-bold text-xl shadow-lg shadow-sky-500/30 btn-pop cursor-pointer">
+                TAP TO PLAY
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Over Overlay -->
+    <div id="gameover-overlay" class="hidden absolute inset-0 flex items-center justify-center p-4 z-20 bg-slate-900/35 backdrop-blur-sm">
+        <div class="glass-card rounded-3xl p-7 sm:p-8 max-w-sm w-full text-center flex flex-col items-center">
+            <div class="text-rose-500 font-bold tracking-widest uppercase text-xs mb-1">Hit Hazard!</div>
+            <h2 class="text-4xl font-bold text-slate-900 mb-5">GAME OVER</h2>
+
+            <div class="grid grid-cols-2 gap-3 w-full mb-6">
+                <div class="bg-slate-100 rounded-2xl p-3.5 border border-slate-200">
+                    <div class="text-xs text-slate-400 uppercase font-bold">Score</div>
+                    <div id="final-score" class="text-2xl font-bold text-slate-800 mt-0.5">0</div>
+                </div>
+                <div class="bg-amber-50 rounded-2xl p-3.5 border border-amber-200">
+                    <div class="text-xs text-amber-500 uppercase font-bold">Best</div>
+                    <div id="final-best" class="text-2xl font-bold text-amber-600 mt-0.5">0</div>
+                </div>
+            </div>
+
+            <button id="restart-btn" class="w-full py-4 rounded-2xl bg-gradient-to-r from-rose-500 to-orange-500 hover:from-rose-400 hover:to-orange-400 text-white font-bold text-xl shadow-lg shadow-rose-500/30 btn-pop cursor-pointer">
+                RETRY LEVEL
+            </button>
+        </div>
+    </div>
+
+    <!-- Level Complete Overlay -->
+    <div id="levelcomplete-overlay" class="hidden absolute inset-0 flex items-center justify-center p-4 z-20 bg-sky-900/20 backdrop-blur-xs">
+        <div class="glass-card rounded-3xl p-7 sm:p-8 max-w-sm w-full text-center flex flex-col items-center">
+            <div class="text-emerald-500 font-bold tracking-widest uppercase text-xs mb-1">Stage Cleared!</div>
+            <h2 id="level-complete-title" class="text-3xl sm:text-4xl font-bold text-slate-900 mb-2">LEVEL 1 COMPLETE</h2>
+            <p id="level-bonus-text" class="text-slate-600 text-sm font-semibold mb-6">+100 Level Bonus!</p>
+            <button id="next-level-btn" class="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-bold text-xl shadow-lg shadow-emerald-500/30 btn-pop cursor-pointer">
+                NEXT LEVEL ➔
+            </button>
+        </div>
+    </div>
+</div>
+
+<script>
+/**
+ * ==========================================
+ * 1. WEB AUDIO SYNTHESIZER (Zero External Assets)
+ * ==========================================
+ */
+class SoundEngine {
+    constructor() {
+        this.ctx = null;
+        this.muted = false;
+    }
+
+    init() {
+        if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (AudioCtx) {
+                this.ctx = new AudioCtx();
+            }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+        }
+    }
+
+    toggleMute() {
+        this.muted = !this.muted;
+        return this.muted;
+    }
+
+    playBounce() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(210, now);
+        osc.frequency.exponentialRampToValueAtTime(430, now + 0.08);
+        osc.frequency.exponentialRampToValueAtTime(250, now + 0.15);
+
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.17);
+    }
+
+    playSmash(streak, isFireball) {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+
+        // Ascending musical pitch pop
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = isFireball ? 'sawtooth' : 'triangle';
+        const baseFreq = 260 + Math.min(streak, 18) * 38;
+        osc.frequency.setValueAtTime(baseFreq, now);
+        osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.4, now + 0.085);
+
+        gain.gain.setValueAtTime(isFireball ? 0.24 : 0.2, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.1);
+
+        // Crisp crunch burst
+        const bufferSize = Math.floor(this.ctx.sampleRate * 0.055);
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'highpass';
+        filter.frequency.value = 950;
+
+        const nGain = this.ctx.createGain();
+        nGain.gain.setValueAtTime(0.16, now);
+        nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+
+        noise.connect(filter);
+        filter.connect(nGain);
+        nGain.connect(this.ctx.destination);
+        noise.start(now);
+    }
+
+    playFireIgnite() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+
+        // Roaring sweep
+        const bufferSize = Math.floor(this.ctx.sampleRate * 0.45);
+        const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+            data[i] = (Math.random() * 2 - 1) * Math.sin((i / bufferSize) * Math.PI);
+        }
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(280, now);
+        filter.frequency.exponentialRampToValueAtTime(1400, now + 0.4);
+        filter.Q.value = 1.8;
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.35, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+
+        noise.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        noise.start(now);
+
+        // Power chord chime
+        [523.25, 783.99, 1046.5].forEach((freq) => {
+            const osc = this.ctx.createOscillator();
+            const oGain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(freq, now);
+            oGain.gain.setValueAtTime(0.14, now);
+            oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+            osc.connect(oGain);
+            oGain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.36);
+        });
+    }
+
+    playGameOver() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+
+        // Heavy thud + descending tones
+        const freqs = [220, 175, 130, 85];
+        freqs.forEach((f, idx) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sawtooth';
+            const t = now + idx * 0.075;
+            osc.frequency.setValueAtTime(f, t);
+            osc.frequency.exponentialRampToValueAtTime(f * 0.72, t + 0.14);
+            gain.gain.setValueAtTime(0.22, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.16);
+        });
+    }
+
+    playLevelClear() {
+        if (this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const notes = [523.25, 659.25, 783.99, 1046.50];
+        notes.forEach((freq, i) => {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            const t = now + i * 0.085;
+            osc.frequency.setValueAtTime(freq, t);
+            gain.gain.setValueAtTime(0.2, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.25);
+        });
+    }
+}
+
+const CONFIG = {
+    PILLAR_RADIUS: 1.05,
+    RING_OUTER_RADIUS: 3.35,
+    RING_HEIGHT: 0.42,
+    RING_SPACING: 0.56,
+    SEGMENT_COUNT: 12,
+    BALL_RADIUS: 0.34,
+    BALL_Z: 2.15,
+    IDLE_GRAVITY: -26,
+    IDLE_BOUNCE_VEL: 8.6,
+    DIVE_SPEED: -25,
+    FIRE_CHARGE_RINGS: 14,
+    FIRE_DURATION: 3.4
+};
+
+const STUDIO_THEMES = [
+    { skyTop: '#bae6fd', skyBot: '#f0f9ff', pillar: '#f8fafc', ball: '#fb923c', safeA: '#06b6d4', safeB: '#22d3ee', hazard: '#1e1b2e' },
+    { skyTop: '#fde68a', skyBot: '#fffbeb', pillar: '#fefce8', ball: '#f43f5e', safeA: '#8b5cf6', safeB: '#a78bfa', hazard: '#1e1b2e' },
+    { skyTop: '#bbf7d0', skyBot: '#f0fdf4', pillar: '#f8fafc', ball: '#f97316', safeA: '#10b981', safeB: '#34d399', hazard: '#1e1b2e' },
+    { skyTop: '#ddd6fe', skyBot: '#f5f3ff', pillar: '#f8fafc', ball: '#eab308', safeA: '#ec4899', safeB: '#f472b6', hazard: '#1e1b2e' }
+];
+
+class StackBallGame {
+    constructor() {
+        this.container = document.getElementById('game-container');
+        this.sound = new SoundEngine();
+
+        this.state = 'START';
+        this.level = Math.max(1, parseInt(localStorage.getItem('stackball_saved_level') || '1', 10) || 1);
+        this.levelStartScore = Math.max(0, parseInt(localStorage.getItem('stackball_saved_score') || '0', 10) || 0);
+        this.score = this.levelStartScore;
+        this.bestScore = parseInt(localStorage.getItem('stackball_best_score') || '0', 10) || 0;
+        this.isHolding = false;
+        this.hasShownHint = false;
+
+        this.rings = [];
+        this.activeRingIndex = 0;
+        this.totalRings = 0;
+        this.ballY = CONFIG.BALL_RADIUS + 0.8;
+        this.ballVy = 0;
+        this.cameraY = 2.8;
+        this.elapsedTime = 0;
+        this.shakeIntensity = 0;
+
+        this.smashStreak = 0;
+        this.fireballEnabled = false;
+        this.fireMeter = 0;
+        this.isFireball = false;
+        this.fireTimer = 0;
+
+        // Visual debris & particles (Zero-GC Object Pools)
+        this.shatterPool = [];
+        this.shatterPoolIdx = 0;
+        this.particlePool = [];
+        this.particlePoolIdx = 0;
+        this.splatPool = [];
+        this.splatPoolIdx = 0;
+        this.confettiPool = [];
+        this.ballDebrisPool = [];
+
+        // Shared Geometries & Materials (Zero runtime allocation)
+        this.wedgeGeo = this.createWedgeGeometry(
+            CONFIG.PILLAR_RADIUS - 0.02,
+            CONFIG.RING_OUTER_RADIUS,
+            CONFIG.RING_HEIGHT,
+            (Math.PI * 2) / CONFIG.SEGMENT_COUNT
+        );
+        this.splatGeo = new THREE.CircleGeometry(0.42, 14);
+        this.splatGeo.rotateX(-Math.PI / 2);
+        this.particleGeo = new THREE.SphereGeometry(0.085, 5, 5);
+        this.confettiGeo = new THREE.PlaneGeometry(0.22, 0.12);
+        this.ballDebrisGeo = new THREE.DodecahedronGeometry(0.14, 0);
+
+        this.safeMatA = new THREE.MeshLambertMaterial({ color: 0x06b6d4 });
+        this.safeMatB = new THREE.MeshLambertMaterial({ color: 0x22d3ee });
+        this.hazardMat = new THREE.MeshLambertMaterial({ color: 0x1e1b2e });
+        this.splatMat = new THREE.MeshBasicMaterial({
+            color: 0xfb923c,
+            transparent: true,
+            opacity: 0.92,
+            depthWrite: false
+        });
+        this.particleMat = new THREE.MeshBasicMaterial({ color: 0xfb923c });
+        this.fireParticleMatA = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+        this.fireParticleMatB = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+        this.ballDebrisMat = new THREE.MeshLambertMaterial({ color: 0xfb923c });
+
+        this.initThree();
+        this.initObjectPools();
+        this.bindControls();
+        this.updateHUD();
+        this.buildLevel(this.level);
+
+        this.clock = new THREE.Clock();
+        this.animate = this.animate.bind(this);
+        requestAnimationFrame(this.animate);
+    }
+
+    initThree() {
+        this.scene = new THREE.Scene();
+        this.scene.fog = new THREE.FogExp2('#f0f9ff', 0.015);
+
+        const width = this.container.clientWidth;
+        const height = this.container.clientHeight;
+        this.camera = new THREE.PerspectiveCamera(46, width / height, 0.1, 140);
+        this.camera.position.set(0, 4.2, 10.6);
+        this.camera.lookAt(0, 0, 0);
+
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        this.renderer.setSize(width, height);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+        this.renderer.shadowMap.enabled = false;
+        this.container.insertBefore(this.renderer.domElement, this.container.firstChild);
+
+        // Lightweight Daylight Rig (Hemisphere + Single Directional Light, no expensive shadow maps)
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0xcbd5e1, 0.88);
+        this.scene.add(hemiLight);
+
+        this.dirLight = new THREE.DirectionalLight(0xffffff, 0.72);
+        this.dirLight.position.set(6, 15, 10);
+        this.scene.add(this.dirLight);
+        this.scene.add(this.dirLight.target);
+
+        // Sky Gradient Background
+        this.bgCanvas = document.createElement('canvas');
+        this.bgCanvas.width = 32;
+        this.bgCanvas.height = 256;
+        this.bgTexture = new THREE.CanvasTexture(this.bgCanvas);
+        this.scene.background = this.bgTexture;
+
+        // Tower Group
+        this.towerGroup = new THREE.Group();
+        this.scene.add(this.towerGroup);
+
+        // Central Pillar
+        const pillarGeo = new THREE.CylinderGeometry(CONFIG.PILLAR_RADIUS, CONFIG.PILLAR_RADIUS, 260, 28);
+        this.pillarMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+        this.pillarMesh = new THREE.Mesh(pillarGeo, this.pillarMat);
+        this.pillarMesh.position.y = -120;
+        this.towerGroup.add(this.pillarMesh);
+
+        // Player Ball + Crisp Contact Shadow Disc
+        const ballGeo = new THREE.SphereGeometry(CONFIG.BALL_RADIUS, 24, 24);
+        this.ballMat = new THREE.MeshStandardMaterial({
+            color: 0xfb923c,
+            roughness: 0.32,
+            metalness: 0.04,
+            emissive: 0x000000,
+            emissiveIntensity: 0
+        });
+        this.ballMesh = new THREE.Mesh(ballGeo, this.ballMat);
+        this.ballMesh.position.set(0, this.ballY, CONFIG.BALL_Z);
+        this.scene.add(this.ballMesh);
+
+        const shadowGeo = new THREE.CircleGeometry(CONFIG.BALL_RADIUS * 1.15, 16);
+        shadowGeo.rotateX(-Math.PI / 2);
+        const shadowMat = new THREE.MeshBasicMaterial({
+            color: 0x0f172a,
+            transparent: true,
+            opacity: 0.22,
+            depthWrite: false
+        });
+        this.contactShadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+        this.scene.add(this.contactShadowMesh);
+
+        // Fireball Glow Halo
+        const haloGeo = new THREE.SphereGeometry(CONFIG.BALL_RADIUS * 1.45, 16, 16);
+        this.haloMat = new THREE.MeshBasicMaterial({
+            color: 0xff5500,
+            transparent: true,
+            opacity: 0,
+            depthWrite: false
+        });
+        this.haloMesh = new THREE.Mesh(haloGeo, this.haloMat);
+        this.ballMesh.add(this.haloMesh);
+
+        window.addEventListener('resize', () => this.onResize());
+    }
+
+    /**
+     * Pre-allocates fixed-size object pools for zero GC spikes during gameplay
+     */
+    initObjectPools() {
+        // 1. Flying shattered ring wedges (96 pooled chunks)
+        for (let i = 0; i < 96; i++) {
+            const mesh = new THREE.Mesh(this.wedgeGeo, this.safeMatA);
+            mesh.visible = false;
+            this.scene.add(mesh);
+            this.shatterPool.push({
+                mesh,
+                active: false,
+                vx: 0, vy: 0, vz: 0,
+                rx: 0, ry: 0, rz: 0,
+                life: 0
+            });
+        }
+
+        // 2. Impact & fireball trail particles (80 pooled spheres)
+        for (let i = 0; i < 80; i++) {
+            const mesh = new THREE.Mesh(this.particleGeo, this.particleMat);
+            mesh.visible = false;
+            this.scene.add(mesh);
+            this.particlePool.push({
+                mesh,
+                active: false,
+                vx: 0, vy: 0, vz: 0,
+                life: 0
+            });
+        }
+
+        // 3. Paint splats on bounce (12 pooled decals)
+        for (let i = 0; i < 12; i++) {
+            const mesh = new THREE.Mesh(this.splatGeo, this.splatMat);
+            mesh.visible = false;
+            this.splatPool.push({ mesh, parentRing: null });
+        }
+
+        // 4. Broken ball debris on game over (16 pooled pieces)
+        for (let i = 0; i < 16; i++) {
+            const mesh = new THREE.Mesh(this.ballDebrisGeo, this.ballDebrisMat);
+            mesh.visible = false;
+            this.scene.add(mesh);
+            this.ballDebrisPool.push({
+                mesh,
+                active: false,
+                vx: 0, vy: 0, vz: 0,
+                rx: 0, ry: 0,
+                life: 0
+            });
+        }
+
+        // 5. Level complete confetti (90 pooled ribbons)
+        const confettiColors = [0x06b6d4, 0xfacc15, 0xf43f5e, 0x10b981, 0x8b5cf6, 0xf97316];
+        const confettiMats = confettiColors.map(c => new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide }));
+        for (let i = 0; i < 90; i++) {
+            const mesh = new THREE.Mesh(this.confettiGeo, confettiMats[i % confettiMats.length]);
+            mesh.visible = false;
+            this.scene.add(mesh);
+            this.confettiPool.push({
+                mesh,
+                active: false,
+                vx: 0, vy: 0, vz: 0,
+                rx: 0, ry: 0,
+                life: 0
+            });
+        }
+    }
+
+    /**
+     * Extruded 3D wedge segment with subtle bevels for crisp matte ring appearance
+     */
+    createWedgeGeometry(innerR, outerR, height, arcAngle) {
+        const shape = new THREE.Shape();
+        const pad = 0.008;
+        const startA = pad;
+        const endA = arcAngle - pad;
+
+        shape.moveTo(Math.cos(startA) * innerR, Math.sin(startA) * innerR);
+        shape.lineTo(Math.cos(startA) * outerR, Math.sin(startA) * outerR);
+        shape.absarc(0, 0, outerR, startA, endA, false);
+        shape.lineTo(Math.cos(endA) * innerR, Math.sin(endA) * innerR);
+        shape.absarc(0, 0, innerR, endA, startA, true);
+
+        const geo = new THREE.ExtrudeGeometry(shape, {
+            depth: height - 0.04,
+            bevelEnabled: true,
+            bevelSegments: 1,
+            steps: 1,
+            bevelSize: 0.02,
+            bevelThickness: 0.02,
+            curveSegments: 6
+        });
+        geo.rotateX(Math.PI / 2);
+        return geo;
+    }
+
+    createFinishTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+        const squares = 8;
+        const size = canvas.width / squares;
+        for (let y = 0; y < squares; y++) {
+            for (let x = 0; x < squares; x++) {
+                ctx.fillStyle = (x + y) % 2 === 0 ? '#ffffff' : '#1e293b';
+                ctx.fillRect(x * size, y * size, size, size);
+            }
+        }
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        return tex;
+    }
+
+    updateSkyGradient(topHex, botHex) {
+        const ctx = this.bgCanvas.getContext('2d');
+        const grad = ctx.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0, topHex);
+        grad.addColorStop(1, botHex);
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, 32, 256);
+        this.bgTexture.needsUpdate = true;
+        this.scene.fog.color.set(botHex);
+    }
+
+    buildLevel(levelNum) {
+        // Remove previous ring groups cleanly
+        this.rings.forEach(r => this.towerGroup.remove(r.group));
+        this.rings = [];
+
+        // Reset all pooled visual objects without deleting or reallocating
+        for (const p of this.shatterPool) { p.active = false; p.mesh.visible = false; }
+        for (const p of this.particlePool) { p.active = false; p.mesh.visible = false; }
+        for (const b of this.ballDebrisPool) { b.active = false; b.mesh.visible = false; }
+        for (const c of this.confettiPool) { c.active = false; c.mesh.visible = false; }
+        for (const s of this.splatPool) {
+            if (s.parentRing) s.parentRing.remove(s.mesh);
+            s.parentRing = null;
+            s.mesh.visible = false;
+        }
+
+        const theme = STUDIO_THEMES[(levelNum - 1) % STUDIO_THEMES.length];
+        this.currentTheme = theme;
+        this.updateSkyGradient(theme.skyTop, theme.skyBot);
+        this.pillarMat.color.set(theme.pillar);
+        this.ballMat.color.set(theme.ball);
+
+        // Update shared material colors in-place (zero allocation)
+        this.safeMatA.color.set(theme.safeA);
+        this.safeMatB.color.set(theme.safeB);
+        this.hazardMat.color.set(theme.hazard);
+        this.splatMat.color.set(theme.ball);
+        this.particleMat.color.set(theme.ball);
+        this.ballDebrisMat.color.set(theme.ball);
+
+        // Total solid stacked rings in the tower
+        const totalRings = Math.min(36 + levelNum * 4, 85);
+        this.totalRings = totalRings;
+        const segAngle = (Math.PI * 2) / CONFIG.SEGMENT_COUNT;
+
+        // Smooth, readable rotation speed & gentle reversal on higher levels
+        const baseSpeed = (1.35 + Math.min(levelNum * 0.11, 1.45)) * (levelNum % 2 === 0 ? -1 : 1);
+        const hasReversal = levelNum >= 3;
+        const reversalFreq = 0.55 + Math.min(levelNum * 0.05, 0.55);
+
+        // Spiral offset so the pattern twists cleanly down the stack
+        let patternAngle = 0;
+        const spiralStep = (0.12 + Math.min(levelNum * 0.012, 0.15)) * (Math.random() < 0.5 ? 1 : -1);
+
+        // Guarantee at least 7 safe wedges out of 12 (max 5 hazards) so there is always a wide playable safe window
+        const hazardCount = Math.min(2 + Math.floor(levelNum / 2), 5);
+        const hazardStartIdx = 0;
+
+        for (let i = 0; i < totalRings; i++) {
+            const y = -i * CONFIG.RING_SPACING;
+            const ringGroup = new THREE.Group();
+            ringGroup.position.y = y;
+
+            const isFinish = (i === totalRings - 1);
+            const segments = []; // 1 = safe, 2 = hazard
+
+            if (isFinish) {
+                const finishGeo = new THREE.CylinderGeometry(
+                    CONFIG.RING_OUTER_RADIUS + 0.35,
+                    CONFIG.RING_OUTER_RADIUS + 0.35,
+                    CONFIG.RING_HEIGHT * 1.6,
+                    32
+                );
+                const finishMat = new THREE.MeshLambertMaterial({ map: this.createFinishTexture() });
+                const finishMesh = new THREE.Mesh(finishGeo, finishMat);
+                finishMesh.position.y = -CONFIG.RING_HEIGHT * 0.8;
+                ringGroup.add(finishMesh);
+            } else {
+                const activeHazards = i < 2 ? 1 : hazardCount;
+                for (let s = 0; s < CONFIG.SEGMENT_COUNT; s++) {
+                    const isHaz = (s >= hazardStartIdx && s < hazardStartIdx + activeHazards);
+                    segments.push(isHaz ? 2 : 1);
+                }
+
+                const useAltSafe = Math.floor(i / 4) % 2 === 1;
+                const ringSafeMat = useAltSafe ? this.safeMatB : this.safeMatA;
+
+                for (let s = 0; s < CONFIG.SEGMENT_COUNT; s++) {
+                    const type = segments[s];
+                    const mesh = new THREE.Mesh(
+                        this.wedgeGeo,
+                        type === 1 ? ringSafeMat : this.hazardMat
+                    );
+                    mesh.rotation.y = -s * segAngle;
+                    mesh.userData = { segIndex: s, type };
+                    ringGroup.add(mesh);
+                }
+
+                ringGroup.rotation.y = patternAngle;
+                patternAngle += spiralStep;
+            }
+
+            this.towerGroup.add(ringGroup);
+            this.rings.push({
+                index: i,
+                y,
+                group: ringGroup,
+                segments,
+                shattered: false,
+                isFinish,
+                baseRot: ringGroup.rotation.y,
+                baseSpeed,
+                hasReversal,
+                reversalFreq
+            });
+        }
+
+        // Reset ball & state
+        this.activeRingIndex = 0;
+        this.ballY = CONFIG.BALL_RADIUS + 0.8;
+        this.ballVy = 0;
+        this.cameraY = 2.8;
+        this.elapsedTime = 0;
+        this.smashStreak = 0;
+        this.fireballEnabled = (levelNum % 5 === 0);
+        this.fireMeter = 0;
+        this.setFireball(false);
+        this.updateFireGaugeUI();
+
+        this.ballMesh.visible = true;
+        this.ballMesh.scale.set(1, 1, 1);
+        this.ballMesh.position.set(0, this.ballY, CONFIG.BALL_Z);
+        this.contactShadowMesh.visible = true;
+        this.contactShadowMesh.position.set(0, 0.02, CONFIG.BALL_Z);
+        this.updateProgressBar();
+    }
+
+    setFireball(active) {
+        this.isFireball = active;
+        const banner = document.getElementById('fever-banner');
+        if (active) {
+            this.fireTimer = CONFIG.FIRE_DURATION;
+            this.ballMat.emissive.setHex(0xff4500);
+            this.ballMat.emissiveIntensity = 1.1;
+            this.haloMat.opacity = 0.48;
+            banner.classList.remove('hidden');
+            this.sound.playFireIgnite();
+            this.shakeIntensity = 0.25;
+        } else {
+            this.fireTimer = 0;
+            this.ballMat.emissive.setHex(0x000000);
+            this.ballMat.emissiveIntensity = 0;
+            this.haloMat.opacity = 0;
+            banner.classList.add('hidden');
+        }
+    }
+
+    updateFireGaugeUI() {
+        const wrapper = document.getElementById('fire-gauge-wrapper');
+        if (!this.fireballEnabled) {
+            wrapper.classList.add('hidden');
+            return;
+        }
+        wrapper.classList.remove('hidden');
+        const circumference = 138.23; // 2 * PI * 22
+        const pct = Math.max(0, Math.min(1, this.fireMeter));
+        const offset = circumference * (1 - pct);
+        const ringEl = document.getElementById('fire-gauge-ring');
+        ringEl.style.strokeDashoffset = offset.toFixed(2);
+        ringEl.style.stroke = this.isFireball ? '#ef4444' : '#f97316';
+    }
+
+    spawnPaintSplat(ringGroup, localAngle) {
+        const slot = this.splatPool[this.splatPoolIdx];
+        this.splatPoolIdx = (this.splatPoolIdx + 1) % this.splatPool.length;
+
+        if (slot.parentRing) {
+            slot.parentRing.remove(slot.mesh);
+        }
+        slot.parentRing = ringGroup;
+        slot.mesh.visible = true;
+        // Convert local wedge polar angle to Three.js XZ coordinates: (cos(a), sin(a)) after rotateX(-PI/2)
+        slot.mesh.position.set(
+            Math.cos(localAngle) * CONFIG.BALL_Z,
+            0.015,
+            Math.sin(localAngle) * CONFIG.BALL_Z
+        );
+        slot.mesh.rotation.y = Math.random() * Math.PI * 2;
+        const s = 0.85 + Math.random() * 0.35;
+        slot.mesh.scale.set(s, 1, s);
+        ringGroup.add(slot.mesh);
+    }
+
+    spawnParticles(x, y, z, matOverride = null, count = 8, speed = 4.5) {
+        const mat = matOverride || this.particleMat;
+        for (let i = 0; i < count; i++) {
+            const p = this.particlePool[this.particlePoolIdx];
+            this.particlePoolIdx = (this.particlePoolIdx + 1) % this.particlePool.length;
+
+            p.active = true;
+            p.mesh.material = mat;
+            p.mesh.visible = true;
+            p.mesh.position.set(x, y, z);
+            p.mesh.scale.set(1, 1, 1);
+
+            const theta = Math.random() * Math.PI * 2;
+            const phi = Math.random() * Math.PI;
+            const spd = speed * (0.45 + Math.random() * 0.75);
+            p.vx = Math.sin(phi) * Math.cos(theta) * spd;
+            p.vy = Math.abs(Math.cos(phi)) * spd + 1.2;
+            p.vz = Math.sin(phi) * Math.sin(theta) * spd;
+            p.life = 0.4 + Math.random() * 0.2;
+        }
+    }
+
+    shatterRing(ring) {
+        if (ring.shattered) return;
+        ring.shattered = true;
+        ring.group.visible = false;
+
+        // Return any attached splats to pool before hiding ring
+        for (const s of this.splatPool) {
+            if (s.parentRing === ring.group) {
+                ring.group.remove(s.mesh);
+                s.parentRing = null;
+                s.mesh.visible = false;
+            }
+        }
+
+        const segAngle = (Math.PI * 2) / CONFIG.SEGMENT_COUNT;
+        const ringRotY = ring.group.rotation.y;
+
+        // Spawn pooled flying chunks matching each wedge's exact world angle and material
+        for (let s = 0; s < CONFIG.SEGMENT_COUNT; s++) {
+            const p = this.shatterPool[this.shatterPoolIdx];
+            this.shatterPoolIdx = (this.shatterPoolIdx + 1) % this.shatterPool.length;
+
+            const type = ring.segments[s];
+            const useAltSafe = Math.floor(ring.index / 4) % 2 === 1;
+            p.mesh.material = type === 1 ? (useAltSafe ? this.safeMatB : this.safeMatA) : this.hazardMat;
+
+            p.active = true;
+            p.mesh.visible = true;
+            p.mesh.position.set(0, ring.y, 0);
+            p.mesh.rotation.set(0, ringRotY - s * segAngle, 0);
+
+            // Center angle of wedge s in world XZ plane: theta_world = (s + 0.5) * segAngle - ringRotY
+            const worldCenterAngle = (s + 0.5) * segAngle - ringRotY;
+            const outX = Math.cos(worldCenterAngle);
+            const outZ = Math.sin(worldCenterAngle);
+            const outwardSpd = 6.2 + Math.random() * 4.8;
+
+            p.vx = outX * outwardSpd;
+            p.vy = 2.0 + Math.random() * 3.6;
+            p.vz = outZ * outwardSpd;
+            p.rx = (Math.random() - 0.5) * 14;
+            p.ry = (Math.random() - 0.5) * 14;
+            p.rz = (Math.random() - 0.5) * 14;
+            p.life = 0.85;
+        }
+    }
+
+    breakPlayerBall() {
+        this.ballMesh.visible = false;
+        this.contactShadowMesh.visible = false;
+        for (let i = 0; i < this.ballDebrisPool.length; i++) {
+            const b = this.ballDebrisPool[i];
+            b.active = true;
+            b.mesh.visible = true;
+            b.mesh.position.copy(this.ballMesh.position);
+            b.mesh.rotation.set(0, 0, 0);
+            b.vx = (Math.random() - 0.5) * 9;
+            b.vy = 3 + Math.random() * 6;
+            b.vz = (Math.random() - 0.3) * 9;
+            b.rx = Math.random() * 12;
+            b.ry = Math.random() * 12;
+            b.life = 1.4;
+        }
+    }
+
+    spawnConfetti() {
+        for (let i = 0; i < this.confettiPool.length; i++) {
+            const c = this.confettiPool[i];
+            c.active = true;
+            c.mesh.visible = true;
+            c.mesh.position.set(
+                (Math.random() - 0.5) * 4.5,
+                this.ballY + 1.5 + Math.random() * 3,
+                CONFIG.BALL_Z + (Math.random() - 0.5) * 4
+            );
+            c.mesh.rotation.set(0, 0, 0);
+            c.vx = (Math.random() - 0.5) * 8.5;
+            c.vy = 4.5 + Math.random() * 7.5;
+            c.vz = (Math.random() - 0.5) * 8.5;
+            c.rx = Math.random() * 10;
+            c.ry = Math.random() * 10;
+            c.life = 2.4;
+        }
+    }
+
+    showFloatingPopup(text, color = '#0f172a') {
+        const container = document.getElementById('popups-container');
+        const el = document.createElement('div');
+        el.className = 'floating-popup text-xl sm:text-2xl';
+        el.style.color = color;
+        el.style.left = '50%';
+        el.style.top = '41%';
+        el.textContent = text;
+        container.appendChild(el);
+        setTimeout(() => el.remove(), 650);
+    }
+
+    addScore(points, label = null, color = '#0f172a') {
+        this.score += points;
+        if (this.score > this.bestScore) {
+            this.bestScore = this.score;
+            localStorage.setItem('stackball_best_score', this.bestScore.toString());
+        }
+        this.updateHUD();
+        if (label) {
+            this.showFloatingPopup(label, color);
+        }
+    }
+
+    updateHUD() {
+        document.getElementById('current-score').textContent = this.score;
+        document.getElementById('best-score').textContent = this.bestScore;
+        document.getElementById('current-level-badge').textContent = this.level;
+        document.getElementById('next-level-badge').textContent = this.level + 1;
+    }
+
+    updateProgressBar() {
+        const pct = Math.min(100, Math.round((this.activeRingIndex / Math.max(1, this.totalRings - 1)) * 100));
+        document.getElementById('level-progress-bar').style.width = `${pct}%`;
+    }
+
+    /**
+     * Exact coordinate-matched angle check with a fair-play edge grace margin.
+     *
+     * Coordinate Math Proof:
+     * 1. A 2D wedge shape in XY has polar angle theta in [s * segAngle, (s + 1) * segAngle].
+     * 2. geo.rotateX(+PI/2) maps (x, y, 0) -> (x, 0, +y), so local XZ angle is atan2(z, x) = +theta.
+     * 3. Each wedge mesh has mesh.rotation.y = -s * segAngle, shifting local angle by +s * segAngle.
+     * 4. ringGroup.rotation.y = rot rotates around +Y (which maps +Z toward +X, decreasing atan2(z, x) by rot).
+     * 5. Therefore, world point (0, y, +BALL_Z) has world angle PI/2, which in the ring's unrotated local
+     *    polar frame is: localAngle = normalize(PI/2 + ringGroup.rotation.y).
+     */
+    getSegmentUnderBall(ring) {
+        const TWO_PI = Math.PI * 2;
+        const rot = ring.group.rotation.y;
+        let localAngle = (Math.PI / 2 + rot) % TWO_PI;
+        if (localAngle < 0) localAngle += TWO_PI;
+
+        const segAngle = TWO_PI / CONFIG.SEGMENT_COUNT;
+        const rawPos = localAngle / segAngle;
+        const segIndex = Math.floor(rawPos) % CONFIG.SEGMENT_COUNT;
+        const fracInSeg = rawPos - Math.floor(rawPos); // 0.0 (leading edge) to 1.0 (trailing edge)
+
+        // Fair-play edge grace margin (~3.2 degrees = ~10.5% of a 30-degree segment):
+        // If the ball lands on a hazard segment right on the border next to a safe segment,
+        // treat the graze as safe so visual edge-grazes never cause unfair deaths.
+        const graceFrac = 0.105;
+        let effectiveType = ring.segments[segIndex];
+        if (effectiveType === 2) {
+            if (fracInSeg < graceFrac) {
+                const prevIdx = (segIndex - 1 + CONFIG.SEGMENT_COUNT) % CONFIG.SEGMENT_COUNT;
+                if (ring.segments[prevIdx] === 1) effectiveType = 1;
+            } else if (fracInSeg > 1 - graceFrac) {
+                const nextIdx = (segIndex + 1) % CONFIG.SEGMENT_COUNT;
+                if (ring.segments[nextIdx] === 1) effectiveType = 1;
+            }
+        }
+
+        return { segIndex, localAngle, effectiveType };
+    }
+
+    stepSimulation(dt) {
+        this.elapsedTime += dt;
+
+        // Rotate all intact rings smoothly
+        for (const ring of this.rings) {
+            if (ring.shattered || ring.isFinish) continue;
+            if (ring.hasReversal) {
+                const wave = Math.sin(this.elapsedTime * ring.reversalFreq + ring.index * 0.03);
+                ring.group.rotation.y += ring.baseSpeed * (0.45 + 0.75 * wave) * dt;
+            } else {
+                ring.group.rotation.y += ring.baseSpeed * dt;
+            }
+        }
+
+        if (this.state !== 'PLAYING' && this.state !== 'START') return;
+
+        // Fireball countdown timer (only active on every 5th level)
+        if (this.fireballEnabled) {
+            if (this.isFireball) {
+                this.fireTimer -= dt;
+                this.fireMeter = Math.max(0, this.fireTimer / CONFIG.FIRE_DURATION);
+                this.updateFireGaugeUI();
+
+                const pulse = 1.35 + Math.sin(this.elapsedTime * 28) * 0.18;
+                this.haloMesh.scale.set(pulse, pulse, pulse);
+                if (Math.random() < 0.85) {
+                    this.spawnParticles(
+                        (Math.random() - 0.5) * 0.35,
+                        this.ballY,
+                        CONFIG.BALL_Z + (Math.random() - 0.5) * 0.35,
+                        Math.random() < 0.5 ? this.fireParticleMatA : this.fireParticleMatB,
+                        1,
+                        2.5
+                    );
+                }
+
+                if (this.fireTimer <= 0) {
+                    this.setFireball(false);
+                    this.smashStreak = 0;
+                }
+            } else if (!this.isHolding && this.fireMeter > 0) {
+                this.fireMeter = Math.max(0, this.fireMeter - dt * 0.28);
+                this.updateFireGaugeUI();
+            }
+        }
+
+        const currentRing = this.rings[this.activeRingIndex];
+        if (!currentRing) return;
+
+        const diving = (this.state === 'PLAYING' && this.isHolding);
+
+        if (diving) {
+            if (!this.hasShownHint) {
+                this.hasShownHint = true;
+                document.getElementById('hold-hint').classList.add('hidden');
+            }
+
+            // Sweep downward in strict top-to-bottom ring order so high dive speeds never skip or double-hit layers
+            this.ballVy = CONFIG.DIVE_SPEED;
+            this.ballY += this.ballVy * dt;
+            this.ballMesh.scale.set(0.84, 1.24, 0.84);
+
+            while (this.activeRingIndex < this.rings.length) {
+                const targetRing = this.rings[this.activeRingIndex];
+                if (targetRing.shattered) {
+                    this.activeRingIndex++;
+                    continue;
+                }
+
+                const surfaceY = targetRing.y;
+                if (this.ballY - CONFIG.BALL_RADIUS <= surfaceY) {
+                    if (targetRing.isFinish) {
+                        this.ballY = surfaceY + CONFIG.BALL_RADIUS;
+                        this.ballVy = 0;
+                        this.ballMesh.scale.set(1.3, 0.7, 1.3);
+                        this.ballMesh.position.y = this.ballY;
+                        this.contactShadowMesh.position.y = surfaceY + 0.015;
+                        this.handleLevelComplete();
+                        return;
+                    }
+
+                    const { effectiveType } = this.getSegmentUnderBall(targetRing);
+
+                    if (effectiveType === 1 || this.isFireball) {
+                        this.shatterRing(targetRing);
+                        this.activeRingIndex++;
+                        this.smashStreak++;
+
+                        const pts = this.level * (this.isFireball ? 20 : 10);
+                        this.sound.playSmash(this.smashStreak, this.isFireball);
+                        this.addScore(
+                            pts,
+                            this.smashStreak % 4 === 0 ? `+${pts * 2}!` : null,
+                            this.isFireball ? '#f97316' : '#0284c7'
+                        );
+                        this.updateProgressBar();
+
+                        this.shakeIntensity = Math.min(0.24, this.shakeIntensity + (this.isFireball ? 0.11 : 0.065));
+
+                        if (this.fireballEnabled && !this.isFireball) {
+                            this.fireMeter = Math.min(1, this.fireMeter + 1 / CONFIG.FIRE_CHARGE_RINGS);
+                            this.updateFireGaugeUI();
+                            if (this.fireMeter >= 1) {
+                                this.setFireball(true);
+                            }
+                        }
+                    } else {
+                        // Confirmed dark hazard impact -> Snap cleanly onto surface & Game Over
+                        this.ballY = surfaceY + CONFIG.BALL_RADIUS;
+                        this.ballVy = 0;
+                        this.ballMesh.position.y = this.ballY;
+                        this.handleGameOver();
+                        return;
+                    }
+                } else {
+                    break;
+                }
+            }
+        } else {
+            // NOT HOLDING: Ball bounces continuously in place on top of the current ring
+            this.smashStreak = 0;
+            this.ballVy += CONFIG.IDLE_GRAVITY * dt;
+            this.ballY += this.ballVy * dt;
+
+            const surfaceY = currentRing.y;
+            if (this.ballY - CONFIG.BALL_RADIUS <= surfaceY) {
+                this.ballY = surfaceY + CONFIG.BALL_RADIUS;
+                this.ballVy = CONFIG.IDLE_BOUNCE_VEL;
+                this.ballMesh.scale.set(1.32, 0.68, 1.32);
+
+                if (this.state === 'PLAYING') {
+                    this.sound.playBounce();
+                }
+
+                if (!currentRing.isFinish) {
+                    const { localAngle } = this.getSegmentUnderBall(currentRing);
+                    this.spawnPaintSplat(currentRing.group, localAngle);
+                    this.spawnParticles(0, surfaceY + 0.05, CONFIG.BALL_Z, this.particleMat, 6, 3.6);
+                }
+            }
+
+            this.ballMesh.scale.x += (1 - this.ballMesh.scale.x) * Math.min(1, dt * 15);
+            this.ballMesh.scale.y += (1 - this.ballMesh.scale.y) * Math.min(1, dt * 15);
+            this.ballMesh.scale.z += (1 - this.ballMesh.scale.z) * Math.min(1, dt * 15);
+        }
+
+        this.ballMesh.position.y = this.ballY;
+
+        // Update lightweight ground contact shadow on top of active ring
+        const nextSurfaceRing = this.rings[this.activeRingIndex];
+        if (nextSurfaceRing && this.ballMesh.visible) {
+            const distToSurface = Math.max(0, (this.ballY - CONFIG.BALL_RADIUS) - nextSurfaceRing.y);
+            const shadowScale = Math.max(0.45, 1.15 - distToSurface * 0.35);
+            this.contactShadowMesh.position.set(0, nextSurfaceRing.y + 0.015, CONFIG.BALL_Z);
+            this.contactShadowMesh.scale.set(shadowScale, shadowScale, 1);
+            this.contactShadowMesh.material.opacity = Math.max(0.06, 0.24 - distToSurface * 0.08);
+        }
+
+        // Smooth camera tracking
+        const anchorY = Math.min(this.ballY, (nextSurfaceRing ? nextSurfaceRing.y : this.ballY) + 0.8);
+        const targetCamY = anchorY + 2.3;
+        this.cameraY += (targetCamY - this.cameraY) * Math.min(1, dt * 11);
+
+        let shakeX = 0, shakeY = 0;
+        if (this.shakeIntensity > 0.004) {
+            shakeX = (Math.random() - 0.5) * this.shakeIntensity;
+            shakeY = (Math.random() - 0.5) * this.shakeIntensity;
+            this.shakeIntensity *= Math.pow(0.02, dt);
+        } else {
+            this.shakeIntensity = 0;
+        }
+
+        this.camera.position.set(shakeX, this.cameraY + shakeY, 10.6);
+        this.camera.lookAt(0, this.cameraY - 2.2, 0);
+
+        this.dirLight.position.y = this.cameraY + 12;
+        this.dirLight.target.position.y = this.cameraY - 2;
+    }
+
+    updateEffects(dt) {
+        // 1. Pooled flying 3D shattered ring chunks
+        for (let i = 0; i < this.shatterPool.length; i++) {
+            const p = this.shatterPool[i];
+            if (!p.active) continue;
+            p.vy += -32.0 * dt;
+            p.mesh.position.x += p.vx * dt;
+            p.mesh.position.y += p.vy * dt;
+            p.mesh.position.z += p.vz * dt;
+            p.mesh.rotation.x += p.rx * dt;
+            p.mesh.rotation.y += p.ry * dt;
+            p.mesh.rotation.z += p.rz * dt;
+            p.life -= dt;
+            if (p.life <= 0) {
+                p.active = false;
+                p.mesh.visible = false;
+            }
+        }
+
+        // 2. Pooled particles
+        for (let i = 0; i < this.particlePool.length; i++) {
+            const p = this.particlePool[i];
+            if (!p.active) continue;
+            p.vy += -22.0 * dt;
+            p.mesh.position.x += p.vx * dt;
+            p.mesh.position.y += p.vy * dt;
+            p.mesh.position.z += p.vz * dt;
+            p.life -= dt;
+            const s = Math.max(0.01, p.life * 1.8);
+            p.mesh.scale.set(s, s, s);
+            if (p.life <= 0) {
+                p.active = false;
+                p.mesh.visible = false;
+            }
+        }
+
+        // 3. Pooled broken ball pieces
+        for (let i = 0; i < this.ballDebrisPool.length; i++) {
+            const b = this.ballDebrisPool[i];
+            if (!b.active) continue;
+            b.vy += -28.0 * dt;
+            b.mesh.position.x += b.vx * dt;
+            b.mesh.position.y += b.vy * dt;
+            b.mesh.position.z += b.vz * dt;
+            b.mesh.rotation.x += b.rx * dt;
+            b.mesh.rotation.y += b.ry * dt;
+            b.life -= dt;
+            if (b.life <= 0) {
+                b.active = false;
+                b.mesh.visible = false;
+            }
+        }
+
+        // 4. Pooled confetti
+        for (let i = 0; i < this.confettiPool.length; i++) {
+            const c = this.confettiPool[i];
+            if (!c.active) continue;
+            c.vy -= 9.8 * dt;
+            c.mesh.position.x += c.vx * dt;
+            c.mesh.position.y += c.vy * dt;
+            c.mesh.position.z += c.vz * dt;
+            c.mesh.rotation.x += c.rx * dt;
+            c.mesh.rotation.y += c.ry * dt;
+            c.life -= dt;
+            if (c.life <= 0) {
+                c.active = false;
+                c.mesh.visible = false;
+            }
+        }
+    }
+
+    handleGameOver() {
+        this.state = 'GAMEOVER';
+        this.isHolding = false;
+        this.shakeIntensity = 0.45;
+        this.sound.playGameOver();
+        this.breakPlayerBall();
+        document.getElementById('hold-hint').classList.add('hidden');
+        document.getElementById('final-score').textContent = this.score;
+        document.getElementById('final-best').textContent = this.bestScore;
+        document.getElementById('gameover-overlay').classList.remove('hidden');
+    }
+
+    handleLevelComplete() {
+        this.state = 'LEVEL_COMPLETE';
+        this.isHolding = false;
+        this.setFireball(false);
+        this.sound.playLevelClear();
+        this.spawnConfetti();
+        const bonus = this.level * 100;
+        this.addScore(bonus);
+
+        // Save completed progress for the upcoming level
+        this.levelStartScore = this.score;
+        localStorage.setItem('stackball_saved_level', (this.level + 1).toString());
+        localStorage.setItem('stackball_saved_score', this.levelStartScore.toString());
+
+        document.getElementById('hold-hint').classList.add('hidden');
+        document.getElementById('level-complete-title').textContent = `LEVEL ${this.level} COMPLETE`;
+        document.getElementById('level-bonus-text').textContent = `+${bonus} Level Bonus!`;
+        document.getElementById('levelcomplete-overlay').classList.remove('hidden');
+    }
+
+    startGame() {
+        this.sound.init();
+        document.getElementById('start-overlay').classList.add('hidden');
+        document.getElementById('gameover-overlay').classList.add('hidden');
+        document.getElementById('levelcomplete-overlay').classList.add('hidden');
+        this.state = 'PLAYING';
+        this.isHolding = false;
+        if (!this.hasShownHint) {
+            document.getElementById('hold-hint').classList.remove('hidden');
+        }
+    }
+
+    restartGame() {
+        this.sound.init();
+        // Retry the current level and restore the score from the start of this level
+        this.score = this.levelStartScore;
+        this.updateHUD();
+        this.buildLevel(this.level);
+        this.startGame();
+    }
+
+    nextLevel() {
+        this.sound.init();
+        this.level++;
+        this.levelStartScore = this.score;
+        localStorage.setItem('stackball_saved_level', this.level.toString());
+        localStorage.setItem('stackball_saved_score', this.levelStartScore.toString());
+        this.updateHUD();
+        this.buildLevel(this.level);
+        this.startGame();
+    }
+
+    bindControls() {
+        // UI Buttons
+        document.getElementById('start-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.startGame();
+        });
+        document.getElementById('restart-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.restartGame();
+        });
+        document.getElementById('next-level-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.nextLevel();
+        });
+
+        document.getElementById('mute-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            this.sound.init();
+            const isMuted = this.sound.toggleMute();
+            document.getElementById('icon-sound-on').classList.toggle('hidden', isMuted);
+            document.getElementById('icon-sound-off').classList.toggle('hidden', !isMuted);
+        });
+
+        document.getElementById('fullscreen-btn').addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else {
+                document.exitFullscreen().catch(() => {});
+            }
+        });
+
+        // Press & Hold Controls (Mouse & Touch)
+        const canvas = this.renderer.domElement;
+
+        const startHold = (e) => {
+            if (this.state !== 'PLAYING') return;
+            if (e && e.cancelable) e.preventDefault();
+            this.sound.init();
+            this.isHolding = true;
+        };
+
+        const endHold = () => {
+            this.isHolding = false;
+        };
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (e.button === 0) startHold(e);
+        });
+        window.addEventListener('mouseup', endHold);
+        window.addEventListener('blur', endHold);
+
+        canvas.addEventListener('touchstart', startHold, { passive: false });
+        window.addEventListener('touchend', endHold);
+        window.addEventListener('touchcancel', endHold);
+
+        // Keyboard Controls (Space or ArrowDown Hold)
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowDown') {
+                e.preventDefault();
+                if (this.state === 'PLAYING') {
+                    this.sound.init();
+                    this.isHolding = true;
+                } else if (!e.repeat) {
+                    if (this.state === 'START') this.startGame();
+                    else if (this.state === 'GAMEOVER') this.restartGame();
+                    else if (this.state === 'LEVEL_COMPLETE') this.nextLevel();
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowDown') {
+                this.isHolding = false;
+            }
+        });
+    }
+
+    onResize() {
+        const width = this.container.clientWidth;
+        const height = this.container.clientHeight;
+        this.camera.aspect = width / height;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(width, height);
+    }
+
+    animate() {
+        requestAnimationFrame(this.animate);
+        const dt = Math.min(this.clock.getDelta(), 0.05);
+        this.stepSimulation(dt);
+        this.updateEffects(dt);
+        this.renderer.render(this.scene, this.camera);
+    }
+}
+
+window.onload = function () {
+    new StackBallGame();
+};
+</script>
+</body>
+</html>
